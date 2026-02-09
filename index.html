@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gemini Image Fusion Pro</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 800px; margin: 40px auto; padding: 20px; background-color: #f4f7f6; color: #333; }
+        h2 { color: #1a73e8; text-align: center; }
+        .container { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        .upload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 25px; }
+        .upload-box { border: 2px dashed #bdc3c7; padding: 20px; text-align: center; border-radius: 10px; transition: 0.3s; background: #fafafa; }
+        .upload-box:hover { border-color: #1a73e8; background: #f1f7ff; }
+        .preview-img { width: 100%; height: 150px; object-fit: cover; border-radius: 6px; margin-top: 10px; display: none; border: 1px solid #ddd; }
+        .controls { display: flex; flex-direction: column; gap: 15px; }
+        input[type="text"], select { padding: 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 16px; width: 100%; box-sizing: border-box; }
+        button { background: #1a73e8; color: white; border: none; padding: 15px; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 600; transition: 0.2s; }
+        button:hover { background: #1557b0; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        #status { margin-top: 20px; text-align: center; font-weight: 500; color: #666; }
+        #resultArea { margin-top: 30px; text-align: center; }
+        #resultArea img { max-width: 100%; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,0.15); }
+        .download-btn { display: inline-block; margin-top: 15px; color: #1a73e8; text-decoration: none; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>Gemini Image Fusion</h2>
+        
+        <div class="upload-grid">
+            <div class="upload-box">
+                <strong>Image 1 (Man)</strong><br>
+                <input type="file" id="imgInput1" accept="image/*" style="margin-top:10px;">
+                <img id="view1" class="preview-img">
+            </div>
+            <div class="upload-box">
+                <strong>Image 2 (Woman)</strong><br>
+                <input type="file" id="imgInput2" accept="image/*" style="margin-top:10px;">
+                <img id="view2" class="preview-img">
+            </div>
+        </div>
+
+        <div class="controls">
+            <label>Choose Shape (Aspect Ratio):</label>
+            <select id="ratioSelect">
+                <option value="1:1">1:1 (Square)</option>
+                <option value="16:9">16:9 (Landscape/Widescreen)</option>
+                <option value="9:16">9:16 (Portrait/Mobile)</option>
+                <option value="4:3">4:3 (Classic TV)</option>
+                <option value="3:2">3:2 (Photography)</option>
+            </select>
+
+            <input type="text" id="promptBox" placeholder="Enter your prompt here..." value="Create a cinematic photo of these two people standing together in a lush botanical garden, high detail.">
+            
+            <button id="execBtn">Generate Fused Image</button>
+        </div>
+
+        <div id="status">Ready</div>
+        <div id="resultArea"></div>
+        <center><a id="dlBtn" class="download-btn" style="display:none">Save to Device</a></center>
+    </div>
+
+    <script type="module">
+        import { GoogleGenerativeAI } from "https://esm.run/@google/generative-ai";
+
+        // --- SETUP YOUR API KEY HERE ---
+        const API_KEY = "AIzaSyD45yKdlvzz83Utzt687gQ_3DuxKXpN3jY";
+        const genAI = new GoogleGenerativeAI(API_KEY);
+
+        // Helper: Convert File to Base64
+        const toBase64 = (file) => new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.readAsDataURL(file);
+            reader.onload = () => resolve(reader.result.split(',')[1]);
+            reader.onerror = reject;
+        });
+
+        // Handle Image Previews
+        [1, 2].forEach(num => {
+            document.getElementById(`imgInput${num}`).onchange = e => {
+                const file = e.target.files[0];
+                if (file) {
+                    const view = document.getElementById(`view${num}`);
+                    view.src = URL.createObjectURL(file);
+                    view.style.display = 'block';
+                }
+            };
+        });
+
+        async function runFusion() {
+            const f1 = document.getElementById('imgInput1').files[0];
+            const f2 = document.getElementById('imgInput2').files[0];
+            const promptText = document.getElementById('promptBox').value;
+            const ratio = document.getElementById('ratioSelect').value;
+            
+            const status = document.getElementById('status');
+            const resultArea = document.getElementById('resultArea');
+            const dlBtn = document.getElementById('dlBtn');
+            const btn = document.getElementById('execBtn');
+
+            if (!f1 || !f2 || !promptText) {
+                alert("Please select 2 images and type a prompt.");
+                return;
+            }
+
+            // UI Feedback
+            btn.disabled = true;
+            status.innerText = "🚀 AI is working... (10-20 seconds)";
+            resultArea.innerHTML = "";
+            dlBtn.style.display = "none";
+
+            try {
+                // Initialize model with v1alpha
+                const model = genAI.getGenerativeModel(
+                    { model: "gemini-2.5-flash-image" },
+                    { apiVersion: 'v1alpha' }
+                );
+
+                const b64_1 = await toBase64(f1);
+                const b64_2 = await toBase64(f2);
+
+                const result = await model.generateContent({
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { inlineData: { mimeType: f1.type, data: b64_1 } },
+                            { inlineData: { mimeType: f2.type, data: b64_2 } },
+                            { text: promptText }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseModalities: ["IMAGE"],
+                        // FIXED: nested inside imageConfig
+                        imageConfig: {
+                            aspectRatio: ratio
+                        }
+                    }
+                });
+
+                const part = result.response.candidates[0].content.parts.find(p => p.inlineData);
+
+                if (part) {
+                    const finalUrl = `data:image/png;base64,${part.inlineData.data}`;
+                    resultArea.innerHTML = `<img src="${finalUrl}">`;
+                    
+                    dlBtn.href = finalUrl;
+                    dlBtn.download = "gemini_fusion.png";
+                    dlBtn.style.display = "inline-block";
+                    status.innerText = "✅ Success!";
+                } else {
+                    status.innerText = "❌ AI Refusal: " + result.response.text();
+                }
+
+            } catch (err) {
+                console.error(err);
+                status.innerText = "❌ Error: " + err.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        document.getElementById('execBtn').onclick = runFusion;
+    </script>
+</body>
+</html>
